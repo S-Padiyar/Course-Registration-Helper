@@ -4,15 +4,26 @@ import argparse
 import os
 import sys
 import time
+from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
-from fetcher import CourseFetchError, GTBannerClient, parse_watchlist
+from fetcher import CourseFetchError, GTBannerClient, WatchedCourse, parse_watchlist
 from notifier import build_notifier
 from tracker import CourseTracker
 
 
+@dataclass(frozen=True)
+class AppConfig:
+    watches: list[WatchedCourse]
+    interval_seconds: int
+    dry_run: bool
+    notify_on_first_seen: bool
+    send_startup_summary: bool
+
+
 def env_bool(name: str, default: bool = False) -> bool:
+    """Read common truthy/falsey environment values."""
     value = os.getenv(name)
     if value is None:
         return default
@@ -41,11 +52,22 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def load_config(dry_run: bool) -> AppConfig:
+    """Load runtime settings from CLI flags and environment variables."""
+    return AppConfig(
+        watches=parse_watchlist(os.getenv("WATCHED_COURSES", "")),
+        interval_seconds=int(os.getenv("CHECK_INTERVAL_SECONDS", "300")),
+        dry_run=dry_run,
+        notify_on_first_seen=env_bool("NOTIFY_ON_FIRST_SEEN", True),
+        send_startup_summary=env_bool("SEND_STARTUP_SUMMARY", True),
+    )
+
+
 def main() -> int:
     load_dotenv()
     args = build_parser().parse_args()
-
     dry_run = args.dry_run or env_bool("DRY_RUN", False)
+
     notifier = build_notifier(dry_run=dry_run)
 
     if args.test_message:
@@ -53,16 +75,14 @@ def main() -> int:
         print(f"Test message sent: {sid}")
         return 0
 
-    watches = parse_watchlist(os.getenv("WATCHED_COURSES", ""))
-    if not watches:
+    config = load_config(dry_run)
+
+    if not config.watches:
         print(
             "Set WATCHED_COURSES in .env first. Example: WATCHED_COURSES=202608:87086"
         )
         return 2
 
-    interval = int(os.getenv("CHECK_INTERVAL_SECONDS", "300"))
-    notify_on_first_seen = env_bool("NOTIFY_ON_FIRST_SEEN", True)
-    send_startup_summary = env_bool("SEND_STARTUP_SUMMARY", True)
     tracker = CourseTracker(GTBannerClient(), notifier)
     first_check = True
 
@@ -70,9 +90,9 @@ def main() -> int:
         while True:
             try:
                 result = tracker.check_once(
-                    watches,
-                    notify_on_first_seen=notify_on_first_seen,
-                    notify_current=send_startup_summary and first_check,
+                    config.watches,
+                    notify_on_first_seen=config.notify_on_first_seen,
+                    notify_current=config.send_startup_summary and first_check,
                 )
                 first_check = False
                 print(
@@ -89,7 +109,7 @@ def main() -> int:
             if args.once:
                 return 0
 
-            time.sleep(interval)
+            time.sleep(config.interval_seconds)
     except KeyboardInterrupt:
         print("\nWatcher stopped.")
         return 0

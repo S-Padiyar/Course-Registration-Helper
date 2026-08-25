@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from typing import Protocol
 
 import requests
 from twilio.base.exceptions import TwilioRestException
@@ -14,7 +15,16 @@ class NotificationError(RuntimeError):
     pass
 
 
+class Notifier(Protocol):
+    """Common interface for alert transports."""
+
+    def send(self, body: str) -> str:
+        ...
+
+
 class NtfyNotifier:
+    """Send alerts through an ntfy topic."""
+
     def __init__(self, dry_run: bool = False):
         self.dry_run = dry_run
         self.server = os.getenv("NTFY_SERVER", "https://ntfy.sh").strip().rstrip("/")
@@ -43,6 +53,8 @@ class NtfyNotifier:
 
 
 class SmsNotifier:
+    """Send alerts by SMS through Twilio."""
+
     def __init__(self, dry_run: bool = False):
         self.dry_run = dry_run
         self.account_sid = os.getenv("TWILIO_SID", "").strip()
@@ -109,7 +121,8 @@ class SmsNotifier:
         return message.sid
 
 
-def build_notifier(dry_run: bool = False):
+def build_notifier(dry_run: bool = False) -> Notifier:
+    """Create the configured notification transport."""
     name = os.getenv("NOTIFIER", "ntfy").strip().lower()
     if name == "ntfy":
         return NtfyNotifier(dry_run=dry_run)
@@ -128,6 +141,12 @@ def _status_label(status: str) -> str:
     return labels.get(status, status.replace("_", " ").title())
 
 
+def _status_name(status: str | None) -> str:
+    if not status:
+        return "Unknown"
+    return status.replace("_", " ").title()
+
+
 def _event_label(current: dict, previous: dict | None, current_snapshot: bool) -> str:
     status = current.get("status")
     old_status = previous.get("status") if previous else None
@@ -136,16 +155,8 @@ def _event_label(current: dict, previous: dict | None, current_snapshot: bool) -
         return "Current status"
     if previous is None:
         return "Tracking started"
-    if status == "open" and old_status != "open":
-        return "Course opened"
-    if status == "waitlist_open" and old_status != "waitlist_open":
-        return "Waitlist spot opened"
-    if old_status == "open" and status != "open":
-        return "Course no longer has open seats"
-    if old_status == "waitlist_open" and status != "waitlist_open":
-        return "Waitlist no longer has spots"
     if status != old_status:
-        return f"Status changed to {_status_label(status)}"
+        return f"Status changed: {_status_name(old_status)} -> {_status_name(status)}"
     return "Course numbers changed"
 
 
@@ -164,6 +175,7 @@ def format_change_message(
     changes: list[str],
     current_snapshot: bool = False,
 ) -> str:
+    """Build the concise user-facing alert text for a course snapshot."""
     event = _event_label(current, previous, current_snapshot)
     instructor = current.get("instructor") or "TBA"
     header = (
@@ -176,5 +188,6 @@ def format_change_message(
     if previous is None or current_snapshot:
         return f"{header}\n{now}"
 
-    before = f"Before:\n{_counts(previous)}"
-    return f"{header}\n{before}\n{now}\nChanged: {', '.join(changes)}"
+    # Keep notifications short; the raw change list is useful for decision-making,
+    # but the alert itself focuses on the course's current actionable state.
+    return f"{header}\n{now}"

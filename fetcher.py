@@ -5,7 +5,7 @@ import re
 import time
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
-from typing import Iterable
+from typing import Any, Iterable
 
 import requests
 
@@ -14,11 +14,15 @@ PAGE_SIZE = 500
 
 
 class CourseFetchError(RuntimeError):
+    """Raised when Banner cannot return a usable course result."""
+
     pass
 
 
 @dataclass(frozen=True)
 class WatchedCourse:
+    """A course watch can target either a CRN or every section of a course."""
+
     term: str
     crn: str | None = None
     subject: str | None = None
@@ -33,6 +37,8 @@ class WatchedCourse:
 
 @dataclass(frozen=True)
 class CourseSection:
+    """Normalized section data stored locally and used by notifications."""
+
     crn: str
     course_name: str
     instructor: str
@@ -82,7 +88,7 @@ def parse_watchlist(raw: str) -> list[WatchedCourse]:
     return courses
 
 
-def _as_int(value, default: int = 0) -> int:
+def _as_int(value: object, default: int = 0) -> int:
     if value in (None, ""):
         return default
     try:
@@ -91,7 +97,7 @@ def _as_int(value, default: int = 0) -> int:
         return default
 
 
-def _as_bool(value) -> bool:
+def _as_bool(value: object) -> bool:
     if isinstance(value, bool):
         return value
     return str(value).strip().lower() in {"true", "t", "yes", "y", "1"}
@@ -108,6 +114,8 @@ def _derive_status(seats_remaining: int, wait_capacity: int, wait_remaining: int
 
 
 class GTBannerClient:
+    """Client for the Georgia Tech Banner registration search endpoints."""
+
     def __init__(self, base_url: str = BASE_URL, timeout: int = 20):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
@@ -121,12 +129,14 @@ class GTBannerClient:
             }
         )
 
-    def _request(self, method: str, url: str, **kwargs) -> requests.Response:
+    def _request(self, method: str, url: str, **kwargs: Any) -> requests.Response:
         response = self.session.request(method, url, timeout=self.timeout, **kwargs)
         response.raise_for_status()
         return response
 
     def _prime_term(self, term: str) -> None:
+        # Banner expects a term-selection request before search endpoints return
+        # consistent results for a session.
         term_page = self._request(
             "GET",
             f"{self.base_url}/term/termSelection",
@@ -167,6 +177,7 @@ class GTBannerClient:
         return match.group(1) if match else None
 
     def fetch(self, watch: WatchedCourse) -> list[CourseSection]:
+        """Fetch and normalize all sections matching one watch entry."""
         self._prime_term(watch.term)
         rows = self._search_rows(watch)
 
@@ -177,6 +188,8 @@ class GTBannerClient:
                 if str(row.get("courseReferenceNumber", "")).strip() == watch.crn
             ]
             if not rows:
+                # Exact CRN searches can disappear from the grid while the
+                # enrollment endpoint still has counts, so fall back to it.
                 return [self._fetch_crn_enrollment(watch.term, watch.crn)]
 
         if not rows:
@@ -193,7 +206,7 @@ class GTBannerClient:
             sections.extend(self.fetch(watch))
         return sections
 
-    def _search_rows(self, watch: WatchedCourse) -> list[dict]:
+    def _search_rows(self, watch: WatchedCourse) -> list[dict[str, Any]]:
         params = {
             "txt_term": watch.term,
             "startDatepicker": "",
@@ -220,7 +233,7 @@ class GTBannerClient:
             raise CourseFetchError(f"GT Banner search failed for {watch.label}: {payload}")
         return payload.get("data") or []
 
-    def _row_to_section(self, term: str, row: dict) -> CourseSection:
+    def _row_to_section(self, term: str, row: dict[str, Any]) -> CourseSection:
         seats_actual = _as_int(row.get("enrollment"))
         seats_capacity = _as_int(row.get("maximumEnrollment"))
         seats_remaining = _as_int(

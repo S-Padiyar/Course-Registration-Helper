@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import db
 from fetcher import GTBannerClient, WatchedCourse
-from notifier import format_change_message
+from notifier import Notifier, format_change_message
 
 
 WATCHED_FIELDS = [
@@ -25,6 +25,7 @@ class CheckResult:
 
 
 def find_changes(previous: dict | None, current: dict) -> list[str]:
+    """Return the watched fields whose stored values changed."""
     if previous is None:
         return []
 
@@ -35,8 +36,13 @@ def find_changes(previous: dict | None, current: dict) -> list[str]:
     return changes
 
 
+def status_changed(previous: dict | None, current: dict) -> bool:
+    """Only status transitions should trigger recurring alerts."""
+    return previous is not None and previous.get("status") != current.get("status")
+
+
 class CourseTracker:
-    def __init__(self, client: GTBannerClient, notifier):
+    def __init__(self, client: GTBannerClient, notifier: Notifier):
         self.client = client
         self.notifier = notifier
 
@@ -46,6 +52,7 @@ class CourseTracker:
         notify_on_first_seen: bool = False,
         notify_current: bool = False,
     ) -> CheckResult:
+        """Fetch watched sections, alert on relevant changes, and store snapshots."""
         db.init_db()
         checked = 0
         alerted = 0
@@ -59,7 +66,7 @@ class CourseTracker:
                 previous = db.get_section(section.crn)
                 changes = find_changes(previous, current)
 
-                should_alert = notify_current or bool(changes) or (
+                should_alert = notify_current or status_changed(previous, current) or (
                     previous is None and notify_on_first_seen
                 )
                 if should_alert:
