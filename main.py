@@ -1,13 +1,51 @@
+from fetch import get_all_enrollments
+from tracker import detect_changes, filter_alerts
+from notify import send_notification, format_alerts
+from config import courses, term
 import requests
-from bs4 import BeautifulSoup
+import logging
+import time
 
-from fetch import get_enrollment, get_all_enrollments
-from tracker import detect_changes
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s"
+)
 
-BASE_URL = "https://registration.banner.gatech.edu/StudentRegistrationSsb/ssb/searchResults/getEnrollmentInfo"
+def main():
+    crns = list(courses.keys())
+    previous_snapshot = get_all_enrollments(term, crns)
+    send_notification("CourseMay is Online!")
 
-term = "202702"
-crns = ["31306", "21207"]
 
-data = get_all_enrollments(term, crns, BASE_URL);
-print(data)
+    while True:
+        time.sleep(60)
+        try:
+            current_snapshot = get_all_enrollments(term, crns)
+
+        except requests.exceptions.HTTPError as e:
+            logging.error(f"HTTP error: {e.response.status_code}")
+            break
+
+        except requests.exceptions.RequestException:
+            logging.warning("Network error. Retrying later.")
+            continue
+
+        changes = detect_changes(previous_snapshot, current_snapshot)
+        filtered_changes = filter_alerts(changes)
+
+        if filtered_changes:
+            try:
+                send_notification(format_alerts(filtered_changes))
+
+            except requests.exceptions.RequestException:
+                logging.warning("Discord notification failed.")
+                continue
+
+        previous_snapshot = current_snapshot
+        logging.info("Enrollment check completed.")
+        
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        logging.info("CourseMay stopped.")

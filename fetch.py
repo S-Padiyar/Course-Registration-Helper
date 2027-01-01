@@ -1,7 +1,13 @@
+import os
 import requests
 from bs4 import BeautifulSoup
+from dotenv import load_dotenv
 
-def get_enrollment(term: str, crn: str, BASE_URL: str) -> dict: 
+load_dotenv()
+
+BASE_URL = os.getenv("BASE_URL")
+
+def get_enrollment(term: str, crn: str) -> dict: 
     params = {
         "term": term,
         "courseReferenceNumber": crn
@@ -20,9 +26,9 @@ def get_enrollment(term: str, crn: str, BASE_URL: str) -> dict:
         dictionary[pair[0]] = int(pair[1])
     return dictionary
 
-def get_all_enrollments(term: str, crns: list[str], BASE_URL: str) -> dict: 
+def get_all_enrollments(term: str, crns: list[str]) -> dict: 
     dictionary = {}
     for crn in crns:
-        dictionary[crn] = get_enrollment(term, crn, BASE_URL)
+        dictionary[crn] = get_enrollment(term, crn)
     return dictionary
 

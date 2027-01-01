@@ -1,7 +1,11 @@
 import os
 import requests
+from dotenv import load_dotenv
+from config import courses
 
-WEBHOOK_URL = "https://discord.com/api/webhooks/1570184420227551335/NQICtIaYS9JRKYENZ4_Eun_Xw1ccBA-vCgAtVszm0eYK17qIrM_-Fxq2GdRd7aNAxH-Q"
+load_dotenv()
+
+WEBHOOK_URL = os.getenv("WEBHOOK_URL")
 
 def send_notification(message: str) -> None:
     payload = {
@@ -12,4 +16,16 @@ def send_notification(message: str) -> None:
     response = requests.post(WEBHOOK_URL, json=payload, timeout=5)
     response.raise_for_status()
 
-send_notification("GT Course Tracker is Online!")
+def format_alerts(alerts: dict) -> str:
+    text = ["**Course Availability Update**"]
+
+    for crn, enrollments in alerts.items():
+        text.append(f"\n**{courses[crn]}** (CRN: {crn})")
+
+        for field, number in enrollments.items():
+            if field == "Enrollment Seats Available":
+                text.append(f"- Regular Seats: +{number}")
+            elif field == "Waitlist Seats Available":
+                text.append(f"- Waitlist Spots: +{number}")
+
+    return "\n".join(text)
