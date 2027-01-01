@@ -18,7 +18,7 @@ def main():
 
 
     while True:
-        time.sleep(60)
+        time.sleep(120)
         try:
             current_snapshot = get_all_enrollments(term, crns)
 
@@ -43,9 +43,10 @@ def main():
 
         previous_snapshot = current_snapshot
         logging.info("Enrollment check completed.")
-        
+
 if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
         logging.info("CourseMay stopped.")
+        send_notification("CourseMay is Stopped.")
